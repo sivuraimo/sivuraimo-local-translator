@@ -56,6 +56,7 @@ function createButton() {
 
     handleTextAction(actionBtn.dataset.action);
   });
+  shieldFromPageModals(btn);
   document.body.appendChild(btn);
   return btn;
 }
@@ -112,6 +113,7 @@ function createPopup() {
     <div class="lt-resize-handle lt-resize-sw" data-resize-edge="sw"></div>
     <div class="lt-resize-handle lt-resize-nw" data-resize-edge="nw"></div>
   `;
+  shieldFromPageModals(popup);
   document.body.appendChild(popup);
   // store direct references — no getElementById on document
   popupLabelEl = popup.querySelector('.lt-label');
@@ -231,6 +233,19 @@ function handleChatInputKeydown(e) {
   if (chatInputEl?.form) {
     chatInputEl.form.requestSubmit();
   }
+}
+
+// Sites with modal dialogs (Radix UI on Mobbin, etc.) set `pointer-events: none` on <body>
+// and close/refocus the dialog on any pointerdown or focusin outside it. Our UI lives in
+// <body>, so keep those events from reaching the page's document-level listeners.
+function shieldFromPageModals(el) {
+  for (const type of ['pointerdown', 'focusin']) {
+    el.addEventListener(type, (e) => e.stopPropagation());
+  }
+}
+
+function waitForRepaint() {
+  return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 }
 
 function removeCaptureOverlay() {
@@ -400,6 +415,7 @@ function startAreaCapture() {
       <button type="button" class="lt-action-btn lt-capture-cancel">Cancel</button>
     </div>
   `;
+  shieldFromPageModals(overlay);
   document.body.appendChild(overlay);
 
   captureOverlayEl = overlay;
@@ -422,6 +438,7 @@ function startAreaCapture() {
     document.removeEventListener('mousemove', onMouseMove);
     document.removeEventListener('mouseup', onMouseUp);
     document.removeEventListener('keydown', onKeyDown, true);
+    captureToolbarEl?.removeEventListener('mousedown', onToolbarMouseDown);
     captureToolbarEl?.removeEventListener('click', onToolbarClick);
     captureCancelEl?.removeEventListener('click', onCancel);
     removeCaptureOverlay();
@@ -434,6 +451,7 @@ function startAreaCapture() {
   const onKeyDown = (e) => {
     if (e.key === 'Escape') {
       e.preventDefault();
+      e.stopPropagation();
       cleanup();
     }
   };
@@ -487,6 +505,8 @@ function startAreaCapture() {
       const settings = await getSettings();
       const devicePixelRatio = window.devicePixelRatio || 1;
       cleanup();
+      // Let the browser repaint without the dimmed overlay before the tab is captured.
+      await waitForRepaint();
       const imageUrl = await captureAreaImage(rect, devicePixelRatio);
 
       if (action === 'custom') {
@@ -535,6 +555,11 @@ function startAreaCapture() {
     }
   };
 
+  const onToolbarMouseDown = (e) => {
+    // Keep focus where it is so a page's focus trap does not react to the toolbar.
+    e.preventDefault();
+  };
+
   const onToolbarClick = (e) => {
     const actionButton = e.target.closest?.('button[data-capture-action]');
     if (!actionButton) return;
@@ -545,6 +570,7 @@ function startAreaCapture() {
   document.addEventListener('mousemove', onMouseMove);
   document.addEventListener('mouseup', onMouseUp);
   document.addEventListener('keydown', onKeyDown, true);
+  captureToolbarEl.addEventListener('mousedown', onToolbarMouseDown);
   captureToolbarEl.addEventListener('click', onToolbarClick);
   captureCancelEl.addEventListener('click', onCancel);
 }

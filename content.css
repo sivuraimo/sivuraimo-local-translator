@@ -1,5 +1,6 @@
 #lt-translate-btn {
   position: fixed;
+  pointer-events: auto;
   z-index: 2147483647;
   display: none;
   align-items: center;
@@ -45,6 +46,7 @@
 
 #lt-popup {
   position: fixed;
+  pointer-events: auto;
   z-index: 2147483646;
   display: none;
   width: 320px;
@@ -402,6 +404,7 @@
 #lt-capture-overlay {
   position: fixed;
   inset: 0;
+  pointer-events: auto;
   z-index: 2147483647;
   cursor: crosshair;
   user-select: none;
