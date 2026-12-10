@@ -19,7 +19,7 @@
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
-      "js": ["content.js"],
+      "js": ["vendor/marked.umd.js", "vendor/purify.min.js", "content.js"],
       "css": ["content.css"]
     }
   ],

@@ -380,37 +380,46 @@ If there is no readable text, say so briefly.`
   };
 }
 
-function buildChatBody({ targetLang, question, context }) {
+function buildChatBody({ targetLang, question, context = {}, images = [], files = [] }) {
   const history = (context.history || [])
     .map((message) => `${message.role === 'user' ? 'User' : 'Assistant'}: ${message.content}`)
     .join('\n\n');
   const originalBlock = context.originalText
     ? `${context.sourceType === 'capture' ? 'Captured text' : 'Original selected text'}:\n${context.originalText}\n\n`
     : '';
-  const pageTitleBlock = context.pageTitle ? `Page title: ${context.pageTitle}\n\n` : '';
+  const pageBlock = context.pageTitle || context.pageUrl
+    ? `Current page: ${[context.pageTitle, context.pageUrl].filter(Boolean).join(' — ')}\n\n`
+    : '';
+  const previousBlock = context.lastAnswer
+    ? `Initial action: ${context.action}\nPrevious assistant answer:\n${context.lastAnswer}\n\n`
+    : '';
+  const historyBlock = history ? `Conversation so far:\n${history}\n\n` : '';
+  const filesBlock = files.length
+    ? files.map((file) => `Attached file "${file.name}":\n\`\`\`\n${file.text}\n\`\`\`\n\n`).join('')
+    : '';
+  const imagesNote = images.length
+    ? `${images.length} image(s) from this session are attached below, most recent last.\n\n`
+    : '';
+  const text = `/no_think
+${pageBlock}${originalBlock}${previousBlock}${historyBlock}${filesBlock}${imagesNote}User question:
+${question}`;
 
   return {
     model: 'qwen/qwen3.5-9b',
     messages: [
       {
         role: 'system',
-        content: `Ты продолжаешь работу с контекстом пользователя и отвечаешь на ${targetLang}.
-Отвечай только на вопрос пользователя, учитывая исходный контент и предыдущий ответ.
-Если исходный контент был картинкой, работай только с уже полученным текстовым результатом, не выдумывай детали изображения.
-Не добавляй факты, которых нет в контексте, если пользователь прямо не просит творчески переформулировать.`
+        content: `Ты ассистент-переводчик в браузере. Отвечай на ${targetLang}, если пользователь не просит другой язык.
+Учитывай исходный контент, предыдущие ответы, приложенные изображения и файлы.
+Если приложены изображения, опирайся на то, что на них действительно видно; нечитаемое помечай как [unclear].
+Не добавляй факты, которых нет в контексте, если пользователь прямо не просит творчески переформулировать.
+Используй Markdown, когда он помогает: списки, заголовки, таблицы, блоки кода.`
       },
       {
         role: 'user',
-        content: `/no_think
-${pageTitleBlock}${originalBlock}Initial action: ${context.action}
-Previous assistant answer:
-${context.lastAnswer || 'No previous answer.'}
-
-Conversation so far:
-${history || 'No previous follow-up messages.'}
-
-User question:
-${question}`
+        content: images.length
+          ? [{ type: 'text', text }, ...images.map((url) => ({ type: 'image_url', image_url: { url } }))]
+          : text
       }
     ],
     temperature: 0.3,
@@ -557,7 +566,7 @@ chrome.runtime.onConnect.addListener((port) => {
       && request.action !== 'translateImage'
     ) return;
 
-    const { text, imageUrl, prompt, question, context, lmPort, targetLang, rect, devicePixelRatio } = request;
+    const { text, imageUrl, prompt, question, context, images, files, lmPort, targetLang, rect, devicePixelRatio } = request;
 
     try {
       let res;
@@ -580,7 +589,7 @@ chrome.runtime.onConnect.addListener((port) => {
       } else if (request.action === 'chat') {
         res = await postChatCompletion({
           lmPort,
-          body: buildChatBody({ targetLang, question, context })
+          body: buildChatBody({ targetLang, question, context, images, files })
         });
       } else {
         res = await postChatCompletion({

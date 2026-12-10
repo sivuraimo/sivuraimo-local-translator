@@ -34,7 +34,7 @@ function sendTabMessage(tabId, message) {
 
 async function ensureContentScript(tab) {
   if (!isInjectableTab(tab)) {
-    throw new Error('Capture is only available on regular web pages.');
+    throw new Error('Only available on regular web pages.');
   }
 
   await chrome.scripting.insertCSS({
@@ -43,8 +43,21 @@ async function ensureContentScript(tab) {
   });
   await chrome.scripting.executeScript({
     target: { tabId: tab.id },
-    files: ['content.js']
+    files: ['vendor/marked.umd.js', 'vendor/purify.min.js', 'content.js']
   });
+}
+
+async function sendToActivePage(message) {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab?.id) throw new Error('No active tab found.');
+
+  try {
+    return await sendTabMessage(tab.id, message);
+  } catch (err) {
+    if (!isMissingReceiverError(err.message)) throw err;
+    await ensureContentScript(tab);
+    return sendTabMessage(tab.id, message);
+  }
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -93,31 +106,24 @@ document.addEventListener('DOMContentLoaded', async () => {
     setTimeout(() => clearStatus(statusEl), 2000);
   });
 
-  captureAreaEl.addEventListener('click', async () => {
-    setStatus(captureStatusEl, 'Select an area on the page.', 'info');
-
+  const runPageAction = async (action, pendingMessage, failMessage) => {
+    setStatus(captureStatusEl, pendingMessage, 'info');
     try {
-      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-      if (!tab?.id) throw new Error('No active tab found.');
-
-      let response;
-      try {
-        response = await sendTabMessage(tab.id, { action: 'startAreaCapture' });
-      } catch (err) {
-        if (!isMissingReceiverError(err.message)) throw err;
-
-        await ensureContentScript(tab);
-        response = await sendTabMessage(tab.id, { action: 'startAreaCapture' });
-      }
-
+      const response = await sendToActivePage({ action });
       if (response?.ok) {
         window.close();
         return;
       }
-
-      setStatus(captureStatusEl, 'Unable to start capture.', 'error');
+      setStatus(captureStatusEl, failMessage, 'error');
     } catch (err) {
-      setStatus(captureStatusEl, err.message || 'Unable to start capture.', 'error');
+      setStatus(captureStatusEl, err.message || failMessage, 'error');
     }
+  };
+
+  document.getElementById('openChat').addEventListener('click', () => {
+    runPageAction('openChat', 'Opening chat...', 'Unable to open chat.');
+  });
+  captureAreaEl.addEventListener('click', () => {
+    runPageAction('startAreaCapture', 'Select an area on the page.', 'Unable to start capture.');
   });
 });
