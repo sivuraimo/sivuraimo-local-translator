@@ -10,12 +10,41 @@ async function ensureDefaultSettings() {
   }
 }
 
+// The toolbar icon opens the chat side panel (settings live inside the panel).
+function enablePanelOnActionClick() {
+  chrome.sidePanel?.setPanelBehavior({ openPanelOnActionClick: true })
+    .catch((err) => console.warn('[Translator] setPanelBehavior failed:', err.message));
+}
+
+enablePanelOnActionClick();
+
+// sidePanel.open() only works in response to a user action, so call it synchronously
+// from the click's message handler, before any await.
+function openPanel(windowId) {
+  if (windowId == null) return;
+  chrome.sidePanel.open({ windowId })
+    .catch((err) => console.warn('[Translator] unable to open side panel:', err.message));
+}
+
+// Requests from pages wait in session storage until the panel picks them up, so they are not
+// lost while the panel is still loading or closed.
+async function pushPanelRequest(request) {
+  const { panelInbox = [] } = await chrome.storage.session.get('panelInbox');
+  panelInbox.push({ ...request, id: `${Date.now()}-${Math.random().toString(36).slice(2)}` });
+  await chrome.storage.session.set({ panelInbox });
+}
+
 function createContextMenus() {
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({
       id: 'translate-image',
       title: 'Translate image',
       contexts: ['image']
+    });
+    chrome.contextMenus.create({
+      id: 'capture-area',
+      title: 'Capture area…',
+      contexts: ['page', 'selection', 'link', 'image']
     });
   });
 }
@@ -29,20 +58,53 @@ chrome.runtime.onStartup.addListener(() => {
   createContextMenus();
 });
 
-chrome.contextMenus.onClicked.addListener((info, tab) => {
-  if (info.menuItemId !== 'translate-image' || !info.srcUrl || !tab?.id) return;
+async function startCaptureInTab(tab) {
+  if (!tab?.id) return;
+  const message = { action: 'startAreaCapture' };
+  try {
+    await chrome.tabs.sendMessage(tab.id, message);
+  } catch (err) {
+    if (!/Receiving end does not exist|Could not establish connection/i.test(err.message)) throw err;
+    // Tabs opened before the extension was installed or reloaded have no content script yet.
+    await chrome.scripting.insertCSS({ target: { tabId: tab.id }, files: ['content.css'] });
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content.js'] });
+    await chrome.tabs.sendMessage(tab.id, message);
+  }
+}
 
-  chrome.tabs.sendMessage(tab.id, {
-    action: 'translateImageFromContextMenu',
-    srcUrl: info.srcUrl
-  }, () => {
-    if (chrome.runtime.lastError) {
-      console.warn('[Translator] unable to send image translate request:', chrome.runtime.lastError.message);
-    }
-  });
+chrome.commands.onCommand.addListener((command, tab) => {
+  if (command !== 'capture-area') return;
+  startCaptureInTab(tab).catch((err) => console.warn('[Translator] capture failed to start:', err.message));
+});
+
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  if (info.menuItemId === 'capture-area') {
+    startCaptureInTab(tab).catch((err) => console.warn('[Translator] capture failed to start:', err.message));
+    return;
+  }
+  if (info.menuItemId !== 'translate-image' || !info.srcUrl || !tab) return;
+
+  openPanel(tab.windowId);
+  pushPanelRequest({ type: 'image', srcUrl: info.srcUrl, pageTitle: tab.title || '', pageUrl: tab.url || '' });
 });
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message.action === 'openSidePanel') {
+    openPanel(sender?.tab?.windowId);
+    sendResponse({ ok: true });
+    return false;
+  }
+
+  if (message.action === 'panelRequest') {
+    if (message.open) openPanel(sender?.tab?.windowId);
+    pushPanelRequest({
+      ...message.request,
+      pageTitle: sender?.tab?.title || '',
+      pageUrl: sender?.tab?.url || ''
+    }).then(() => sendResponse({ ok: true }), (err) => sendResponse({ error: err.message }));
+    return true;
+  }
+
   if (message.action === 'captureAreaImage') {
     (async () => {
       try {

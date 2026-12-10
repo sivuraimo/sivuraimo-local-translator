@@ -3,13 +3,26 @@
   "name": "Local Translator",
   "version": "1.0",
   "description": "Переводи выделенный текст через локальную модель LM Studio или Claude Haiku (Anthropic API)",
-  "permissions": ["activeTab", "contextMenus", "scripting", "storage", "tabs"],
+  "minimum_chrome_version": "116",
+  "permissions": ["activeTab", "contextMenus", "scripting", "sidePanel", "storage", "tabs"],
   "host_permissions": ["<all_urls>", "http://localhost/*", "http://127.0.0.1/*", "https://api.anthropic.com/*"],
   "background": {
     "service_worker": "background.js"
   },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "commands": {
+    "_execute_action": {
+      "description": "Open the translator side panel"
+    },
+    "capture-area": {
+      "suggested_key": { "default": "Alt+Shift+S" },
+      "description": "Capture an area of the page"
+    }
+  },
   "action": {
-    "default_popup": "popup.html",
+    "default_title": "Open translator",
     "default_icon": {
       "16": "icon.png",
       "48": "icon.png",
@@ -19,7 +32,7 @@
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
-      "js": ["vendor/marked.umd.js", "vendor/purify.min.js", "content.js"],
+      "js": ["content.js"],
       "css": ["content.css"]
     }
   ],
