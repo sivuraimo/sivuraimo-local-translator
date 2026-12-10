@@ -242,7 +242,26 @@ function shieldFromPageModals(el) {
   for (const type of ['pointerdown', 'focusin']) {
     el.addEventListener(type, (e) => e.stopPropagation());
   }
+  // Page-level hotkeys (Mobbin: arrows, letters) would otherwise swallow typing in our inputs.
+  for (const type of ['keydown', 'keypress', 'keyup']) {
+    el.addEventListener(type, (e) => {
+      if (type === 'keydown' && e.key === 'Escape') hideAll();
+      e.stopPropagation();
+    });
+  }
 }
+
+function isOwnUi(node) {
+  return node instanceof Element
+    && !!node.closest('#lt-popup, #lt-translate-btn, #lt-capture-overlay');
+}
+
+// A focus trap (Radix FocusScope) listens for `focusout` on its dialog and pulls focus back
+// when it moves outside. That event fires on the page's element, so the per-element shield
+// above cannot catch it: intercept it at window capture phase when focus is moving into our UI.
+window.addEventListener('focusout', (e) => {
+  if (isOwnUi(e.relatedTarget)) e.stopImmediatePropagation();
+}, true);
 
 function waitForRepaint() {
   return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
