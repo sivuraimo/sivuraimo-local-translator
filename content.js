@@ -417,6 +417,25 @@ function setCaptureSelectionRect(rect) {
   captureSelectionEl.style.height = `${rect.height}px`;
 }
 
+function getCaptureActionRequest(action, targetLang) {
+  if (action === 'translate') {
+    return {
+      label: 'Translate',
+      prompt: `Translate all visible text in this screenshot to ${targetLang}. Return only the translation, preserving line breaks and simple structure.`
+    };
+  }
+  if (action === 'explain') {
+    return {
+      label: 'Explain',
+      prompt: `Explain what is shown in this screenshot, in ${targetLang}, in plain words.
+Start with one sentence: what this is (e.g. an app screen, a chart, a document, code, a photo) and its purpose.
+Then briefly cover what matters: key elements, data or text and what they mean, and what the user can do here if it is an interface.
+Keep it short for simple images; use a few short bullet points for complex ones. Do not just list every piece of text.`
+    };
+  }
+  return { label: 'Extract text', prompt: '' };
+}
+
 function startAreaCapture() {
   if (captureOverlayEl) return;
 
@@ -429,6 +448,7 @@ function startAreaCapture() {
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 8l6 6"/><path d="M4 14l6-6 2-2"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="M22 22l-5-10-5 10"/><path d="M14 18h6"/></svg>
         Translate
       </button>
+      <button type="button" class="lt-action-btn" data-capture-action="explain" title="What's on this screenshot?">Explain</button>
       <button type="button" class="lt-action-btn" data-capture-action="extract">Extract text</button>
       <button type="button" class="lt-action-btn" data-capture-action="custom">Custom prompt</button>
       <button type="button" class="lt-action-btn lt-capture-cancel">Cancel</button>
@@ -533,12 +553,8 @@ function startAreaCapture() {
         return;
       }
 
-      const isTranslate = action === 'translate';
       const targetLang = settings.targetLang;
-      const label = isTranslate ? 'Translate' : 'Extract text';
-      const prompt = isTranslate
-        ? `Translate all visible text in this screenshot to ${targetLang}. Return only the translation, preserving line breaks and simple structure.`
-        : '';
+      const { label, prompt } = getCaptureActionRequest(action, targetLang);
 
       translatePopup?.classList.remove('lt-capture-prompting');
       showPopup(rect.left, rect.top, targetLang, label);
